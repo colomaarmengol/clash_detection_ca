@@ -1,0 +1,25 @@
+{
+  "name": "clash_detection_ca",
+  "version": "1.0",
+  "priority": 110,
+  "releaseDate": "2026-12-16",
+  "license": "LGPL/EULA",
+  "dependencies": ["base", "analysis", "bim"],
+  "translations":
+  {
+    "":
+    {
+      "description": "C+A clash detection: rule-based clash tests between disciplines (hard clashes with tolerance and clearance checks), result management with statuses, CSV and BCF export.",
+      "developer": "Coloma+Armengol",
+      "infoUrl": "https://www.colomaarmengol.com"
+    },
+    "es":
+    {
+      "description": "Detección de colisiones C+A: pruebas por reglas entre disciplinas (colisiones duras con tolerancia y distancias mínimas), gestión de resultados con estados y exportación CSV y BCF."
+    },
+    "ca":
+    {
+      "description": "Detecció de col·lisions C+A: proves per regles entre disciplines (col·lisions dures amb tolerància i distàncies mínimes), gestió de resultats amb estats i exportació CSV i BCF."
+    }
+  }
+}

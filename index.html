@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mòdul de detecció de col·lisions C+A per a BIMROCKET</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 16px; line-height: 1.5; color: #222; background: #fff; }
+    code { background: #f2f2f2; padding: 2px 4px; border-radius: 3px; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <h1>Mòdul de detecció de col·lisions C+A per a BIMROCKET</h1>
+  <p>Detecció de col·lisions entre disciplines (arquitectura, estructura i instal·lacions): proves per regles A ↔ B, col·lisions dures amb tolerància i distàncies mínimes, estats de cada col·lisió i exportació CSV i BCF.</p>
+  <p>Això és un mòdul extern de BIMROCKET, no una aplicació. Per fer-lo servir, afegiu aquesta URL com a mòdul:</p>
+  <p><code id="url"></code></p>
+  <ul>
+    <li>BIMROCKET → Configuració → Mòduls → Afegir, enganxeu la URL i apliqueu.</li>
+    <li>O bé amb el paràmetre <code>app.html?modules=base,design,analysis,bim,gis,control,&lt;URL&gt;</code></li>
+  </ul>
+  <p>Metadades: <a href="metadata.json">metadata.json</a> · Codi: <a href="https://github.com/colomaarmengol/clash_detection_ca">repositori</a></p>
+  <script>document.getElementById("url").textContent = location.origin + location.pathname.replace(/\/(index\.html)?$/, "");</script>
+</body>
+</html>
