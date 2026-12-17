@@ -3,14 +3,21 @@
  *
  * Panel of the clash detection, in the style of the UPC tool panels:
  *
- *   1. Models and disciplines: the discipline of every loaded model (one IFC
- *      per discipline) or automatic, by the IFC class of each element.
- *   2. Tests: rules A ↔ B between disciplines, hard (with tolerance) or
- *      clearance (minimum distance), like BIMcollab Zoom.
- *   3. Options and the Detect button, with progress and stop.
- *   4. Results: filters by test and status, grouping, navigation, status of
- *      every clash (new, active, reviewed, approved, resolved), view modes
- *      (colour, ghosted, isolated) and export to CSV and BCF.
+ *   1. Configuration: the active one (sets + tests), import of the BEP of
+ *      the AMB (.xlsx: clash matrix 6.3.2 and milestones 6.1.5) or of a
+ *      JSON, export, copy and delete.
+ *   2. Models: the discipline of every loaded model and a check of what the
+ *      tests will see (elements without classification code, elements out
+ *      of every set).
+ *   3. Element sets: groups of elements by conditions (classification code,
+ *      IFC class, discipline, model, storey, name, any property), with the
+ *      number of elements of the loaded models.
+ *   4. Tests: set A ↔ set B, only some combinations (matrix), hard (with
+ *      tolerance) or clearance, all the model or below / above ground; the
+ *      milestones of the BEP with their dates.
+ *   5. Options and the Detect button, with progress and stop.
+ *   6. Results: filters, grouping, navigation, statuses (new, active,
+ *      reviewed, approved, resolved), view modes and export to CSV and BCF.
  *
  * @author Coloma+Armengol
  */
@@ -20,11 +27,16 @@ import { Controls } from "platform/ui/Controls.js";
 import { Toast } from "platform/ui/toast/Toast.js";
 import { ClashToolPanel } from "./ClashToolPanel.js";
 import { ClashView } from "./ClashView.js";
+import { SetsEditor } from "./SetsEditor.js";
+import { TestsEditor } from "./TestsEditor.js";
 import { Disciplines } from "../engine/Disciplines.js";
 import { ElementIndex } from "../engine/ElementIndex.js";
+import { ElementSets } from "../engine/ElementSets.js";
 import { ClashEngine } from "../engine/ClashEngine.js";
 import { ClashStore } from "../engine/ClashStore.js";
 import { ClashExport } from "../io/ClashExport.js";
+import { BepImport } from "../io/BepImport.js";
+import { el, formatDate } from "./dom.js";
 import * as THREE from "three";
 
 const UNITS_TO_MM =
@@ -40,10 +52,15 @@ class ClashPanel extends ClashToolPanel
     this.setClassName("panel-clash-detection");
 
     this.view = new ClashView(application);
-    this.tests = ClashStore.loadTests();
+    const { configs, activeId } = ClashStore.loadConfigs();
+    this.configs = configs;
+    this.config = configs.find(config => config.id === activeId);
     this.options = ClashStore.loadOptions();
     this.modelDisciplines = ClashStore.loadModelDisciplines();
 
+    this.elements = [];
+    this.setCounts = [];
+    this.storeys = [];
     this.clashes = [];
     this.filtered = [];
     this.selected = null;
@@ -74,7 +91,7 @@ class ClashPanel extends ClashToolPanel
     });
   }
 
-  /* ── translation helpers ─────────────────────────────────────────── */
+  /* ── helpers ─────────────────────────────────────────────────────── */
 
   t(key, ...args)
   {
@@ -100,6 +117,11 @@ class ClashPanel extends ClashToolPanel
     return UNITS_TO_MM[this.application.setup?.units] || 1000;
   }
 
+  formatNumber(n)
+  {
+    return Number(n || 0).toLocaleString("ca-ES");
+  }
+
   /* ── interface ───────────────────────────────────────────────────── */
 
   buildUI()
@@ -110,23 +132,55 @@ class ClashPanel extends ClashToolPanel
     const scroll = el("div", "clash_scroll", body);
     this.scrollElem = scroll;
 
+    // configuration
+    const config = this.addSection(scroll, "section.config", "config");
+    this.configSection = config;
+    const configRow = el("div", "clash_config_row", config.body);
+    this.configSelect = el("select", "clash_select", configRow);
+    this.configSelect.addEventListener("change", () =>
+      this.activateConfig(this.configSelect.value));
+    this.configBadge = el("span", "clash_section_badge", config.header);
+
+    const configButtons = el("div", "clash_row_buttons clash_config_buttons",
+      config.body);
+    this.importButton = this.addButton(configButtons, "config.import",
+      () => this.fileInput.click(), "clash_btn clash_btn_small");
+    this.addButton(configButtons, "config.export", () => this.exportConfig(),
+      "clash_btn clash_btn_small");
+    this.addButton(configButtons, "config.duplicate",
+      () => this.duplicateConfig(), "clash_btn clash_btn_small");
+    this.deleteConfigButton = this.addButton(configButtons, "config.delete",
+      () => this.deleteConfig(), "clash_btn clash_btn_small clash_btn_quiet");
+
+    this.fileInput = el("input", null, config.body);
+    this.fileInput.type = "file";
+    this.fileInput.accept = ".xlsx,.json";
+    this.fileInput.hidden = true;
+    this.fileInput.addEventListener("change", () => this.importFile());
+
+    this.configInfoElem = el("p", "clash_help", config.body);
+
     // models and disciplines
-    const models = this.addSection(scroll, "section.models", "models");
+    const models = this.addSection(scroll, "section.models", "models", true);
     this.modelsSection = models;
     this.modelListElem = el("div", "clash_models", models.body);
     this.disciplineSummaryElem = el("div", "clash_discipline_summary",
       models.body);
+    this.diagnosisElem = el("div", "clash_diagnosis", models.body);
     const modelsHelp = el("p", "clash_help", models.body);
     this.setText(modelsHelp, "models.help");
+
+    // element sets
+    const sets = this.addSection(scroll, "section.sets", "sets", true);
+    this.setsSection = sets;
+    this.setsBadge = el("span", "clash_section_badge", sets.header);
+    this.setsEditor = new SetsEditor(this, sets.body);
 
     // tests
     const tests = this.addSection(scroll, "section.tests", "tests");
     this.testsSection = tests;
-    this.testListElem = el("div", "clash_tests", tests.body);
-    const testButtons = el("div", "clash_row_buttons", tests.body);
-    this.addButton(testButtons, "tests.add", () => this.addTest(), "clash_btn");
-    this.addButton(testButtons, "tests.reset", () => this.resetTests(),
-      "clash_btn clash_btn_quiet");
+    this.testsBadge = el("span", "clash_section_badge", tests.header);
+    this.testsEditor = new TestsEditor(this, tests.body);
 
     // options
     const options = this.addSection(scroll, "section.options", "options",
@@ -135,6 +189,16 @@ class ClashPanel extends ClashToolPanel
     this.addToggle(options.body, "options.visible_only", "visibleOnly");
     this.addToggle(options.body, "options.ignore_fittings", "ignoreFittings");
     this.addToggle(options.body, "options.include_spaces", "includeSpaces");
+    const groundWrap = this.addSelect(options.body, "options.ground");
+    groundWrap.wrap.classList.add("clash_ground");
+    this.groundSelect = groundWrap.select;
+    this.groundSelect.addEventListener("change", () =>
+    {
+      this.config.groundStorey = this.groundSelect.value;
+      this.saveConfig();
+    });
+    const groundHelp = el("p", "clash_help", options.body);
+    this.setText(groundHelp, "options.ground_help");
 
     // run
     const run = el("div", "clash_run", scroll);
@@ -202,6 +266,7 @@ class ClashPanel extends ClashToolPanel
     this.listElem.tabIndex = 0;
     this.listElem.addEventListener("keydown", event =>
     {
+      if (event.target !== this.listElem) return;
       if (event.key === "ArrowDown") this.step(1);
       else if (event.key === "ArrowUp") this.step(-1);
       else return;
@@ -227,7 +292,7 @@ class ClashPanel extends ClashToolPanel
     this.addButton(actions, "footer.clear", () => this.clearView(),
       "clash_btn clash_btn_quiet");
 
-    this.renderTests();
+    this.renderConfig();
     this.renderResults();
   }
 
@@ -331,6 +396,184 @@ class ClashPanel extends ClashToolPanel
     return buttons;
   }
 
+  /* ── configurations ──────────────────────────────────────────────── */
+
+  renderConfig()
+  {
+    const select = this.configSelect;
+    select.replaceChildren();
+    for (let config of this.configs)
+    {
+      const option = el("option", null, select);
+      option.value = config.id;
+      option.textContent = config.name;
+    }
+    select.value = this.config.id;
+    this.deleteConfigButton.disabled = Boolean(this.config.builtIn);
+
+    const config = this.config;
+    const info = [this.t("config.summary", config.sets.length,
+      config.tests.length)];
+    if (config.source)
+    {
+      info.push(this.t("config.source", config.source,
+        formatDate(config.imported)));
+    }
+    else if (config.builtIn)
+    {
+      info.push(this.t("config.builtin_help"));
+    }
+    this.configInfoElem.textContent = info.join(" · ");
+    this.configBadge.textContent = config.name;
+    this.configBadge.title = config.name;
+
+    this.setsEditor.render();
+    this.testsEditor.render();
+    this.updateCounts();
+    this.updateGroundSelect();
+  }
+
+  activateConfig(id)
+  {
+    const config = this.configs.find(config => config.id === id);
+    if (!config || config === this.config) return;
+    this.config = config;
+    ClashStore.saveActiveConfig(id);
+    this.assignSets();
+    this.renderConfig();
+    if (this.clashes.length > 0) this.markStale();
+  }
+
+  saveConfig()
+  {
+    ClashStore.saveConfigs(this.configs);
+  }
+
+  /* the sets changed: elements of every set again */
+  onSetsChanged(render = false)
+  {
+    this.saveConfig();
+    clearTimeout(this._setsTimer);
+    this._setsTimer = setTimeout(() =>
+    {
+      this.assignSets();
+      if (render) this.setsEditor.render();
+      this.updateCounts();
+      this.testsEditor.render();
+    }, 250);
+  }
+
+  onTestsChanged()
+  {
+    this.saveConfig();
+    this.updateTestsBadge();
+  }
+
+  addConfig(config, select = true)
+  {
+    const index = this.configs.findIndex(other => other.id === config.id);
+    if (index !== -1) this.configs[index] = config;
+    else this.configs.push(config);
+    this.saveConfig();
+    if (select)
+    {
+      this.config = config;
+      ClashStore.saveActiveConfig(config.id);
+      this.assignSets();
+      this.renderConfig();
+    }
+  }
+
+  async importFile()
+  {
+    const file = this.fileInput.files?.[0];
+    this.fileInput.value = "";
+    if (!file) return;
+
+    try
+    {
+      let config;
+      if (/\.json$/i.test(file.name))
+      {
+        config = JSON.parse(await file.text());
+        if (!config || !Array.isArray(config.sets) ||
+            !Array.isArray(config.tests))
+        {
+          throw new Error(this.t("config.invalid"));
+        }
+        config.version = 2;
+        config.id = config.id && config.id !== ClashStore.genericId ?
+          config.id : "cfg-" + Date.now().toString(36);
+        delete config.builtIn;
+      }
+      else
+      {
+        config = await BepImport.read(await file.arrayBuffer(), file.name);
+      }
+      const replaced = this.configs.some(other => other.id === config.id);
+      this.addConfig(config);
+      this.showMessage(replaced ? "config.replaced" : "config.imported", false,
+        config.name, config.sets.length, config.tests.length);
+      this.testsSection.setCollapsed(false);
+    }
+    catch (ex)
+    {
+      console.error(ex);
+      const message = String(ex?.message || ex);
+      this.showText(message.startsWith("bep.") ? this.t(message) : message,
+        true);
+    }
+  }
+
+  exportConfig()
+  {
+    const config = { ...this.config };
+    delete config.builtIn;
+    const blob = new Blob([JSON.stringify(config, null, 1)],
+      { type : "application/json" });
+    const name = (config.name || "config").replace(/[^\w\-. ]+/g, "_");
+    ClashExport.download(blob, `colisions_config_${name}.json`);
+  }
+
+  duplicateConfig()
+  {
+    const copy = JSON.parse(JSON.stringify(this.config));
+    delete copy.builtIn;
+    copy.id = "cfg-" + Date.now().toString(36);
+    copy.name = this.t("config.copy_of", this.config.name);
+    this.addConfig(copy);
+  }
+
+  deleteConfig()
+  {
+    if (this.config.builtIn) return;
+    if (!window.confirm(this.t("config.delete_confirm", this.config.name)))
+    {
+      return;
+    }
+    this.configs.splice(this.configs.indexOf(this.config), 1);
+    this.config = this.configs.find(config => config.builtIn) ||
+      this.configs[0];
+    ClashStore.saveActiveConfig(this.config.id);
+    this.saveConfig();
+    this.assignSets();
+    this.renderConfig();
+  }
+
+  /* the configuration of the module as it comes (sets and tests) */
+  resetGeneric()
+  {
+    const index = this.configs.findIndex(config => config.builtIn);
+    const generic = ClashStore.genericConfig();
+    if (index !== -1) this.configs[index] = generic;
+    else this.configs.unshift(generic);
+    this.config = generic;
+    ClashStore.saveActiveConfig(generic.id);
+    this.saveConfig();
+    this.assignSets();
+    this.renderConfig();
+  }
+
   /* ── models and disciplines ──────────────────────────────────────── */
 
   refreshModels()
@@ -348,6 +591,11 @@ class ClashPanel extends ClashToolPanel
       const empty = el("p", "clash_empty", list);
       this.setText(empty, "models.empty");
       this.disciplineSummaryElem.replaceChildren();
+      this.diagnosisElem.replaceChildren();
+      this.elements = [];
+      this.assignSets();
+      this.updateCounts();
+      this.updateGroundSelect();
       return;
     }
 
@@ -385,20 +633,36 @@ class ClashPanel extends ClashToolPanel
       {
         this.modelDisciplines.set(model.name, select.value);
         ClashStore.saveModelDisciplines(this.modelDisciplines);
-        this.updateDisciplineSummary();
+        this.rebuildElements();
       });
     }
     ClashStore.saveModelDisciplines(this.modelDisciplines);
+    this.rebuildElements();
+  }
+
+  /* the elements of the models, their disciplines and sets */
+  rebuildElements()
+  {
+    this.elements = ElementIndex.build(this.application.baseObject,
+      this.getIndexOptions());
+    this.storeys = ElementIndex.listStoreys(this.application.baseObject);
+    this.assignSets();
     this.updateDisciplineSummary();
+    this.updateCounts();
+    this.updateGroundSelect();
+    this.testsEditor.render();
+  }
+
+  assignSets()
+  {
+    this.setCounts = ElementSets.assign(this.elements, this.config.sets);
   }
 
   updateDisciplineSummary()
   {
-    const elements = ElementIndex.build(this.application.baseObject,
-      this.getIndexOptions());
     const counts = new Map();
     const modelCounts = new Map();
-    for (let element of elements)
+    for (let element of this.elements)
     {
       counts.set(element.discipline, (counts.get(element.discipline) || 0) + 1);
       modelCounts.set(element.modelName,
@@ -406,7 +670,8 @@ class ClashPanel extends ClashToolPanel
     }
     for (let [modelName, countElem] of this._modelCountElems || [])
     {
-      this.setText(countElem, "models.count", modelCounts.get(modelName) || 0);
+      this.setText(countElem, "models.count",
+        this.formatNumber(modelCounts.get(modelName) || 0));
     }
 
     const summary = this.disciplineSummaryElem;
@@ -422,7 +687,7 @@ class ClashPanel extends ClashToolPanel
       const code = el("b", null, chip);
       code.textContent = discipline.code;
       const n = el("span", null, chip);
-      n.textContent = String(count);
+      n.textContent = this.formatNumber(count);
     }
 
     // reference elements of the models with a discipline (not checked)
@@ -436,8 +701,69 @@ class ClashPanel extends ClashToolPanel
       const code = el("b", null, chip);
       this.setText(code, "discipline.REF");
       const n = el("span", null, chip);
-      n.textContent = String(references);
+      n.textContent = this.formatNumber(references);
     }
+  }
+
+  /* counts of the sets, of the tests and the check of the models */
+  updateCounts()
+  {
+    this.setsEditor.updateCounts();
+    this.updateTestsBadge();
+    this.setsBadge.textContent = String(this.config.sets.length);
+
+    const box = this.diagnosisElem;
+    box.replaceChildren();
+    if (this.elements.length === 0) return;
+
+    const noCode = this.elements.filter(element => !element.code);
+    const outside = this.elements.filter(element => element.sets.length === 0);
+    const usedSets = new Set(this.config.tests.filter(test => test.enabled)
+      .flatMap(test => [...(test.a || []), ...(test.b || [])]));
+    const unchecked = this.elements.filter(element =>
+      !element.sets.some(i => usedSets.has(this.config.sets[i]?.id)));
+
+    const usesCodes = this.config.sets.some(set =>
+      set.rules?.some(rule => rule.field === "code"));
+    const items = [];
+    if (usesCodes || noCode.length < this.elements.length)
+    {
+      items.push(["diagnosis.no_code", noCode, noCode.length > 0]);
+    }
+    items.push(["diagnosis.outside", outside, false]);
+    items.push(["diagnosis.unchecked", unchecked, false]);
+    const far = ElementIndex.findFarElements(this.elements);
+    if (far.length > 0) items.push(["diagnosis.far", far, true]);
+
+    const title = el("div", "clash_label", box);
+    this.setText(title, "diagnosis.title");
+    for (let [key, list, warn] of items)
+    {
+      const row = el("div", "clash_diagnosis_row", box);
+      row.classList.toggle("warn", warn);
+      const text = el("span", "clash_diagnosis_text", row);
+      this.setText(text, key);
+      const count = el("b", "clash_diagnosis_count", row);
+      count.textContent = this.formatNumber(list.length);
+      const button = this.addIconButton(row, "diagnosis.select",
+        "clash|select", () => this.selectElements(list));
+      button.disabled = list.length === 0;
+    }
+  }
+
+  updateTestsBadge()
+  {
+    const tests = this.config.tests;
+    this.testsBadge.textContent = this.t("tests.badge",
+      tests.filter(test => test.enabled).length, tests.length);
+  }
+
+  selectElements(elements)
+  {
+    if (elements.length === 0) return;
+    this.view.clear();
+    this.application.selection.set(...elements.map(element => element.object));
+    this.toast("diagnosis.selected", this.formatNumber(elements.length));
   }
 
   getIndexOptions()
@@ -451,172 +777,220 @@ class ClashPanel extends ClashToolPanel
 
   onModelsChanged()
   {
-    if (this.clashes.length > 0 && !this.running)
-    {
-      this.stale = true;
-      this.staleElem.hidden = false;
-    }
+    if (this.clashes.length > 0 && !this.running) this.markStale();
     clearTimeout(this._refreshTimer);
     this._refreshTimer = setTimeout(() => this.refreshModels(), 400);
   }
 
-  /* ── tests ───────────────────────────────────────────────────────── */
-
-  renderTests()
+  markStale()
   {
-    const list = this.testListElem;
-    list.replaceChildren();
+    this.stale = true;
+    this.staleElem.hidden = false;
+  }
 
-    for (let test of this.tests)
+  /* ── ground level (below / above ground tests) ───────────────────── */
+
+  updateGroundSelect()
+  {
+    const select = this.groundSelect;
+    select.replaceChildren();
+    const auto = ElementIndex.findGroundStorey(this.storeys);
+    const option = el("option", null, select);
+    option.value = "";
+    option.textContent = auto ?
+      this.t("options.ground_auto", auto.name, auto.model, this.formatZ(auto.z)) :
+      this.t("options.ground_none");
+    for (let storey of this.storeys)
     {
-      const card = el("div", "clash_test", list);
-      card.classList.toggle("disabled", !test.enabled);
-
-      // header: switch, name and delete
-      const head = el("div", "clash_test_head", card);
-      const toggle = el("label", "clash_toggle clash_toggle_compact", head);
-      this.setTitle(toggle, "tests.enabled");
-      const input = el("input", "clash_toggle_input", toggle);
-      input.type = "checkbox";
-      input.checked = test.enabled;
-      const track = el("span", "clash_toggle_switch", toggle);
-      el("span", "clash_toggle_thumb", track);
-      input.addEventListener("change", () =>
-      {
-        test.enabled = input.checked;
-        card.classList.toggle("disabled", !test.enabled);
-        this.saveTests();
-      });
-
-      const name = el("input", "clash_test_name", head);
-      name.type = "text";
-      name.value = test.name;
-      this.setTitle(name, "tests.name");
-      name.addEventListener("change", () =>
-      {
-        test.name = name.value.trim() || this.t("tests.new_name");
-        name.value = test.name;
-        this.saveTests();
-        this.updateTestFilter();
-      });
-
-      const remove = this.addIconButton(head, "tests.delete", "clash|delete",
-        () =>
-        {
-          this.tests.splice(this.tests.indexOf(test), 1);
-          this.saveTests();
-          this.renderTests();
-        });
-      remove.classList.add("clash_icon_btn_danger");
-
-      // sides A and B
-      for (let side of ["a", "b"])
-      {
-        const row = el("div", "clash_test_side", card);
-        const label = el("span", "clash_side_label clash_side_" + side, row);
-        this.setText(label, side === "a" ? "tests.side_a" : "tests.side_b");
-        const chips = el("div", "clash_discipline_toggles", row);
-        for (let discipline of Disciplines.list)
-        {
-          const chip = el("button", "clash_dchip", chips);
-          chip.type = "button";
-          chip.textContent = discipline.code;
-          chip.title = this.application.i18n.get(discipline.label);
-          chip.style.setProperty("--clash-discipline", discipline.color);
-          chip.classList.toggle("selected", test[side].includes(discipline.code));
-          chip.addEventListener("click", () =>
-          {
-            const codes = test[side];
-            const index = codes.indexOf(discipline.code);
-            if (index === -1) codes.push(discipline.code);
-            else codes.splice(index, 1);
-            chip.classList.toggle("selected", index === -1);
-            this.saveTests();
-          });
-        }
-      }
-
-      // type and value
-      const typeRow = el("div", "clash_test_type", card);
-      const typeChips = el("div", "clash_chips clash_chips_segmented", typeRow);
-      const valueWrap = el("label", "clash_value_wrap", typeRow);
-      const valueLabel = el("span", "clash_label", valueWrap);
-      const valueInput = el("input", "clash_value", valueWrap);
-      valueInput.type = "number";
-      valueInput.min = "0";
-      valueInput.step = "1";
-      const unit = el("span", "clash_unit", valueWrap);
-      unit.textContent = "mm";
-      const help = el("p", "clash_help clash_test_help", card);
-
-      const updateType = () =>
-      {
-        const hard = test.type !== "clearance";
-        this.setText(valueLabel, hard ? "tests.tolerance" : "tests.clearance");
-        valueInput.value = hard ? test.tolerance : test.clearance;
-        this.setText(help, hard ? "tests.help_hard" : "tests.help_clearance");
-        for (let chip of typeChips.children)
-        {
-          chip.classList.toggle("selected", chip.dataset.value === test.type);
-        }
-      };
-
-      for (let type of ["hard", "clearance"])
-      {
-        const chip = el("button", "clash_chip", typeChips);
-        chip.type = "button";
-        chip.dataset.value = type;
-        this.setText(chip, "type." + type);
-        chip.addEventListener("click", () =>
-        {
-          test.type = type;
-          updateType();
-          this.saveTests();
-        });
-      }
-
-      valueInput.addEventListener("change", () =>
-      {
-        const value = Math.max(0, Number(valueInput.value) || 0);
-        if (test.type === "clearance") test.clearance = value;
-        else test.tolerance = value;
-        valueInput.value = value;
-        this.saveTests();
-      });
-      updateType();
+      const item = el("option", null, select);
+      item.value = storey.key;
+      item.textContent = `${storey.name} · ${storey.model} (${this.formatZ(storey.z)})`;
     }
-    this.updateTestFilter();
+    const value = this.config.groundStorey || "";
+    select.value = this.storeys.some(storey => storey.key === value) ? value : "";
   }
 
-  addTest()
+  formatZ(z)
   {
-    const mep = Disciplines.mepCodes;
-    this.tests.push({
-      id : ClashStore.newTestId(this.tests),
-      name : this.t("tests.new_name"),
-      enabled : true,
-      a : ["EST"],
-      b : [...mep],
-      type : "hard",
-      tolerance : 10,
-      clearance : 50
-    });
-    this.saveTests();
-    this.renderTests();
-    this.testListElem.lastElementChild?.scrollIntoView({ block : "nearest" });
+    const metres = z * this.unitsToMm / 1000;
+    return (metres >= 0 ? "+" : "") + metres.toFixed(2).replace(".", ",") + " m";
   }
 
-  resetTests()
+  /* height of the ground level, in model units (null: unknown) */
+  getGroundZ()
   {
-    this.tests = ClashStore.defaultTests();
-    this.saveTests();
-    this.renderTests();
+    const key = this.config.groundStorey;
+    const storey = (key && this.storeys.find(storey => storey.key === key)) ||
+      ElementIndex.findGroundStorey(this.storeys);
+    return storey ? storey.z : null;
   }
 
-  saveTests()
+  /* ── detection ───────────────────────────────────────────────────── */
+
+  async run()
   {
-    ClashStore.saveTests(this.tests);
+    if (this.running || this.exporting) return;
+
+    const enabled = this.config.tests.filter(test => test.enabled &&
+      test.a?.length > 0 && test.b?.length > 0);
+    if (enabled.length === 0)
+    {
+      this.showMessage("run.no_tests", true);
+      return;
+    }
+
+    this.view.clear();
+    this.running = true;
+    this.updateRunState();
+    this.showMessage(null);
+    this.setProgress(0, "run.preparing");
+    await nextFrame();
+
+    const start = performance.now();
+    let clashes = [];
+    let cancelled = false;
+
+    try
+    {
+      const elements = ElementIndex.build(this.application.baseObject,
+        this.getIndexOptions());
+      this.elements = elements;
+      this.storeys = ElementIndex.listStoreys(this.application.baseObject);
+      this.assignSets();
+      this.updateCounts();
+      if (elements.length === 0)
+      {
+        this.showMessage("run.no_elements", true);
+        return;
+      }
+
+      const tests = enabled.map(test =>
+        ElementSets.compileTest(test, this.config.sets));
+      const groundZ = this.getGroundZ();
+      if (groundZ === null && tests.some(test => test.zone !== "all"))
+      {
+        this.toast("run.no_ground");
+      }
+
+      this.engine = new ClashEngine(elements,
+        { ignoreFittings : this.options.ignoreFittings,
+          unitsToMm : this.unitsToMm,
+          groundZ });
+
+      clashes = await this.engine.run(tests, progress =>
+      {
+        const ratio = progress.total > 0 ? progress.done / progress.total : 1;
+        this.setProgress(ratio, "run.progress",
+          this.formatNumber(progress.done), this.formatNumber(progress.total),
+          this.formatNumber(progress.clashes));
+      });
+      cancelled = this.engine.cancelled;
+
+      // statuses kept between runs (only for a complete run)
+      const modelNames = ElementIndex.listModels(this.application.baseObject)
+        .map(model => model.name);
+      this.signature = this.config.id + "#" +
+        ClashStore.getSignature(modelNames);
+
+      clashes.sort((p, q) =>
+        (tests.indexOf(p.test) - tests.indexOf(q.test)) ||
+        (p.type === "hard" ? q.value - p.value : p.value - q.value));
+
+      let resolved = [];
+      if (cancelled)
+      {
+        clashes.forEach(clash =>
+        {
+          clash.key = ClashStore.getClashKey(clash);
+          clash.status = "new";
+        });
+      }
+      else
+      {
+        resolved = ClashStore.mergeStatuses(this.signature, clashes, tests)
+          .map(record => fromRecord(record, tests));
+      }
+
+      clashes.forEach((clash, i) => clash.number = i + 1);
+      resolved.forEach((clash, i) => clash.number = clashes.length + i + 1);
+
+      this.clashes = [...clashes, ...resolved];
+      this.selected = null;
+      this.stale = false;
+      this.staleElem.hidden = true;
+
+      this.configSection.setCollapsed(true);
+      this.modelsSection.setCollapsed(true);
+      this.setsSection.setCollapsed(true);
+      this.testsSection.setCollapsed(true);
+      this.optionsSection.setCollapsed(true);
+      this.resultsSection.setCollapsed(false);
+
+      const seconds = ((performance.now() - start) / 1000).toFixed(1);
+      if (cancelled) this.showMessage("run.cancelled", true);
+      else this.showMessage("run.done", false,
+        this.formatNumber(clashes.length), seconds);
+    }
+    catch (ex)
+    {
+      console.error(ex);
+      this.showText(String(ex?.message || ex), true);
+    }
+    finally
+    {
+      this.running = false;
+      this.engine = null;
+      this.progressElem.hidden = true;
+      this.updateRunState();
+      this.updateTestFilter();
+      this.renderResults();
+    }
   }
+
+  cancel()
+  {
+    this.engine?.cancel();
+    this._exportCancelled = true;
+  }
+
+  updateRunState()
+  {
+    this.runButton.disabled = this.running || this.exporting;
+    this.csvButton.disabled = this.running || this.exporting;
+    this.bcfButton.disabled = this.running || this.exporting;
+    this.importButton.disabled = this.running || this.exporting;
+  }
+
+  setProgress(ratio, key, ...args)
+  {
+    this.progressElem.hidden = false;
+    this.progressBarElem.style.width = Math.round(ratio * 100) + "%";
+    this.setText(this.progressTextElem, key, ...args);
+  }
+
+  showMessage(key, warn = false, ...args)
+  {
+    if (!key)
+    {
+      this.messageElem.hidden = true;
+      return;
+    }
+    this.messageElem.hidden = false;
+    this.messageElem.className = "clash_message" +
+      (warn ? " clash_message_warn" : " clash_message_ok");
+    this.setText(this.messageElem, key, ...args);
+  }
+
+  showText(text, warn = false)
+  {
+    this.messageElem.hidden = false;
+    this.messageElem.className = "clash_message" +
+      (warn ? " clash_message_warn" : " clash_message_ok");
+    if (this.messageElem.i18n) delete this.messageElem.i18n.textContent;
+    this.messageElem.textContent = text;
+  }
+
+  /* ── results ─────────────────────────────────────────────────────── */
 
   updateTestFilter()
   {
@@ -662,147 +1036,6 @@ class ClashPanel extends ClashToolPanel
     return this.clashes.filter(clash => matchStatus(clash, status)).length;
   }
 
-  /* ── detection ───────────────────────────────────────────────────── */
-
-  async run()
-  {
-    if (this.running || this.exporting) return;
-
-    const tests = this.tests.filter(test => test.enabled &&
-      test.a.length > 0 && test.b.length > 0);
-    if (tests.length === 0)
-    {
-      this.showMessage("run.no_tests", true);
-      return;
-    }
-
-    this.view.clear();
-    this.running = true;
-    this.updateRunState();
-    this.showMessage(null);
-    this.setProgress(0, "run.preparing");
-    await nextFrame();
-
-    const start = performance.now();
-    let clashes = [];
-    let cancelled = false;
-
-    try
-    {
-      const elements = ElementIndex.build(this.application.baseObject,
-        this.getIndexOptions());
-      if (elements.length === 0)
-      {
-        this.showMessage("run.no_elements", true);
-        return;
-      }
-
-      this.engine = new ClashEngine(elements,
-        { ignoreFittings : this.options.ignoreFittings,
-          unitsToMm : this.unitsToMm });
-
-      clashes = await this.engine.run(tests, progress =>
-      {
-        const ratio = progress.total > 0 ? progress.done / progress.total : 1;
-        this.setProgress(ratio, "run.progress", progress.done, progress.total,
-          progress.clashes);
-      });
-      cancelled = this.engine.cancelled;
-
-      // statuses kept between runs (only for a complete run)
-      const modelNames = ElementIndex.listModels(this.application.baseObject)
-        .map(model => model.name);
-      this.signature = ClashStore.getSignature(modelNames);
-
-      clashes.sort((p, q) =>
-        (tests.indexOf(p.test) - tests.indexOf(q.test)) ||
-        (p.type === "hard" ? q.value - p.value : p.value - q.value));
-
-      let resolved = [];
-      if (cancelled)
-      {
-        clashes.forEach(clash =>
-        {
-          clash.key = ClashStore.getClashKey(clash);
-          clash.status = "new";
-        });
-      }
-      else
-      {
-        resolved = ClashStore.mergeStatuses(this.signature, clashes, tests)
-          .map(record => fromRecord(record, tests));
-      }
-
-      clashes.forEach((clash, i) => clash.number = i + 1);
-      resolved.forEach((clash, i) => clash.number = clashes.length + i + 1);
-
-      this.clashes = [...clashes, ...resolved];
-      this.selected = null;
-      this.stale = false;
-      this.staleElem.hidden = true;
-
-      this.modelsSection.setCollapsed(true);
-      this.testsSection.setCollapsed(true);
-      this.optionsSection.setCollapsed(true);
-      this.resultsSection.setCollapsed(false);
-
-      const seconds = ((performance.now() - start) / 1000).toFixed(1);
-      if (cancelled) this.showMessage("run.cancelled", true);
-      else this.showMessage("run.done", false, clashes.length, seconds);
-    }
-    catch (ex)
-    {
-      console.error(ex);
-      this.messageElem.hidden = false;
-      this.messageElem.className = "clash_message clash_message_warn";
-      this.messageElem.textContent = String(ex?.message || ex);
-    }
-    finally
-    {
-      this.running = false;
-      this.engine = null;
-      this.progressElem.hidden = true;
-      this.updateRunState();
-      this.updateTestFilter();
-      this.renderResults();
-    }
-  }
-
-  cancel()
-  {
-    this.engine?.cancel();
-    this._exportCancelled = true;
-  }
-
-  updateRunState()
-  {
-    this.runButton.disabled = this.running || this.exporting;
-    this.csvButton.disabled = this.running || this.exporting;
-    this.bcfButton.disabled = this.running || this.exporting;
-  }
-
-  setProgress(ratio, key, ...args)
-  {
-    this.progressElem.hidden = false;
-    this.progressBarElem.style.width = Math.round(ratio * 100) + "%";
-    this.setText(this.progressTextElem, key, ...args);
-  }
-
-  showMessage(key, warn = false, ...args)
-  {
-    if (!key)
-    {
-      this.messageElem.hidden = true;
-      return;
-    }
-    this.messageElem.hidden = false;
-    this.messageElem.className = "clash_message" +
-      (warn ? " clash_message_warn" : " clash_message_ok");
-    this.setText(this.messageElem, key, ...args);
-  }
-
-  /* ── results ─────────────────────────────────────────────────────── */
-
   renderResults()
   {
     this.updateStatusFilter();
@@ -811,7 +1044,8 @@ class ClashPanel extends ClashToolPanel
     const pending = this.countStatus("pending");
     if (total > 0)
     {
-      this.setText(this.resultsSummaryElem, "results.summary", total, pending);
+      this.setText(this.resultsSummaryElem, "results.summary",
+        this.formatNumber(total), this.formatNumber(pending));
       this.resultsSummaryElem.hidden = false;
     }
     else
@@ -856,6 +1090,7 @@ class ClashPanel extends ClashToolPanel
         const header = el("li", "clash_group_header", list);
         const label = el("span", "clash_group_label", header);
         label.textContent = group.label;
+        label.title = group.label;
         const count = el("span", "clash_group_count", header);
         count.textContent = String(group.clashes.length);
       }
@@ -864,6 +1099,11 @@ class ClashPanel extends ClashToolPanel
         if (rows++ >= MAX_ROWS) break;
         list.appendChild(this.createRow(clash));
       }
+    }
+    if (rows > MAX_ROWS)
+    {
+      const more = el("li", "clash_empty", list);
+      this.setText(more, "results.more", MAX_ROWS);
     }
     this.updateNavigation();
   }
@@ -880,7 +1120,7 @@ class ClashPanel extends ClashToolPanel
       if (mode === "test") key = clash.test?.name || clash.testName || "";
       else if (mode === "element")
       {
-        key = `${clash.a.discipline} · ${clash.a.name} (${clash.a.ifcClassName})`;
+        key = `${setLabel(clash.setA, clash.a)} · ${clash.a.name}`;
       }
       else key = clash.a.storey || clash.b.storey || this.t("group.no_storey");
 
@@ -914,20 +1154,23 @@ class ClashPanel extends ClashToolPanel
     number.textContent = String(clash.number);
 
     const main = el("div", "clash_item_main", row);
-    for (let [side, element] of [["a", clash.a], ["b", clash.b]])
+    for (let [side, element, set] of
+         [["a", clash.a, clash.setA], ["b", clash.b, clash.setB]])
     {
       const line = el("div", "clash_item_line", main);
       const marker = el("span", "clash_side_marker clash_side_" + side, line);
       marker.textContent = side.toUpperCase();
-      const discipline = el("span", "clash_discipline_tag", line);
-      discipline.textContent = element.discipline;
-      discipline.style.setProperty("--clash-discipline",
+      const tag = el("span", "clash_discipline_tag", line);
+      tag.textContent = setLabel(set, element);
+      tag.title = set?.name || element.set || element.discipline || "";
+      tag.style.setProperty("--clash-discipline", set?.color ||
         Disciplines.getColor(element.discipline));
       const name = el("span", "clash_element_name", line);
       name.textContent = element.name;
       name.title = `${element.name}\n${element.ifcClassName}\n` +
         `${element.globalId}\n${element.modelName}` +
-        (element.storey ? `\n${element.storey}` : "");
+        (element.storey ? `\n${element.storey}` : "") +
+        (element.code ? `\n${element.code}` : "");
       const className = el("span", "clash_element_class", line);
       className.textContent = (element.ifcClassName || "").replace(/^Ifc/, "");
     }
@@ -935,12 +1178,14 @@ class ClashPanel extends ClashToolPanel
     const foot = el("div", "clash_item_foot", main);
     const meta = el("span", "clash_item_meta", foot);
     const value = Math.round(clash.value);
+    const testName = clash.test?.milestone ?
+      "Fita " + clash.test.milestone.id : (clash.test?.name || clash.testName);
     meta.textContent = [
-      clash.test?.name || clash.testName,
-      this.t("type." + clash.type),
+      testName,
       `${value} mm ${this.t(clash.type === "hard" ? "value.depth" : "value.distance")}`,
       clash.a.storey || clash.b.storey || ""
     ].filter(Boolean).join(" · ");
+    meta.title = clash.test?.name || clash.testName || "";
 
     const status = el("select", "clash_status", foot);
     for (let value of ClashStore.statuses)
@@ -959,7 +1204,8 @@ class ClashPanel extends ClashToolPanel
       if (this.signature) ClashStore.updateStatus(this.signature, clash);
       this.updateStatusFilter();
       this.setText(this.resultsSummaryElem, "results.summary",
-        this.clashes.length, this.countStatus("pending"));
+        this.formatNumber(this.clashes.length),
+        this.formatNumber(this.countStatus("pending")));
     });
 
     row.addEventListener("click", () => this.selectClash(clash));
@@ -1073,8 +1319,7 @@ class ClashPanel extends ClashToolPanel
     catch (ex)
     {
       console.error(ex);
-      this.messageElem.hidden = false;
-      this.messageElem.textContent = String(ex?.message || ex);
+      this.showText(String(ex?.message || ex), true);
     }
     finally
     {
@@ -1135,12 +1380,25 @@ function matchStatus(clash, status)
   return clash.status === status;
 }
 
+/* short label of the set of an element: its code, or its name */
+function setLabel(set, element)
+{
+  const name = set?.name || element?.set || "";
+  if (name)
+  {
+    const code = /^\d{2}(\.\d{2,3})*/.exec(name);
+    return code ? code[0] : name;
+  }
+  return element?.discipline || "";
+}
+
 /* a resolved clash of a previous run, from its record */
 function fromRecord(record, tests)
 {
+  const test = tests.find(test => test.id === record.testId) || null;
   return {
     key : record.key,
-    test : tests.find(test => test.id === record.testId) || null,
+    test,
     testId : record.testId,
     testName : record.testName,
     type : record.type,
@@ -1148,19 +1406,13 @@ function fromRecord(record, tests)
     status : record.status,
     created : record.created,
     note : record.note || "",
-    a : record.a,
-    b : record.b,
+    a : { ...record.a, set : record.setA },
+    b : { ...record.b, set : record.setB },
+    setA : null,
+    setB : null,
     point : record.point ? new THREE.Vector3().fromArray(record.point) : null,
     box : null
   };
-}
-
-function el(tag, className, parent)
-{
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (parent) parent.appendChild(element);
-  return element;
 }
 
 function nextFrame()

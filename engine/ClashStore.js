@@ -3,7 +3,7 @@
  *
  * What the clash detection keeps in the browser (localStorage):
  *
- *   - the tests (rules) of the user;
+ *   - the configurations (element sets and tests) and the active one;
  *   - the discipline assigned to every model (by model name);
  *   - the options;
  *   - the status of every clash of a set of models, so that running the
@@ -13,6 +13,8 @@
  *
  * @author Coloma+Armengol
  */
+
+import { genericConfig, fromVersion1Tests, GENERIC_ID } from "./Presets.js";
 
 const PREFIX = "clash_detection_ca.";
 
@@ -33,23 +35,6 @@ const DEFAULT_OPTIONS =
   ignoreFittings : true,
   includeSpaces : false
 };
-
-function defaultTests()
-{
-  const mep = ["CLI", "FON", "ELE", "INST"];
-  return [
-    { id : "t1", name : "EST ↔ INST", enabled : true, a : ["EST"], b : mep,
-      type : "hard", tolerance : 10, clearance : 50 },
-    { id : "t2", name : "ARQ ↔ INST", enabled : true, a : ["ARQ"], b : mep,
-      type : "hard", tolerance : 10, clearance : 50 },
-    { id : "t3", name : "INST ↔ INST", enabled : true, a : mep, b : mep,
-      type : "hard", tolerance : 5, clearance : 50 },
-    { id : "t4", name : "EST ↔ ARQ", enabled : false, a : ["EST"],
-      b : ["ARQ"], type : "hard", tolerance : 20, clearance : 50 },
-    { id : "t5", name : "INST · EST (50 mm)", enabled : false, a : mep,
-      b : ["EST"], type : "clearance", tolerance : 10, clearance : 50 }
-  ];
-}
 
 class ClashStore
 {
@@ -88,29 +73,50 @@ class ClashStore
     }
   }
 
-  /* tests */
+  /* configurations */
 
-  static loadTests()
+  /**
+   * @returns {Object} { configs, activeId }: the configurations, the one of
+   *   the module first
+   */
+  static loadConfigs()
   {
-    const tests = this.read("tests", null);
-    return Array.isArray(tests) && tests.length > 0 ? tests : defaultTests();
+    let configs = this.read("configs", null);
+    if (!Array.isArray(configs) || configs.length === 0)
+    {
+      // first run, or the tests of the first version of the module
+      const tests = this.read("tests", null);
+      configs = [Array.isArray(tests) && tests.length > 0 ?
+        fromVersion1Tests(tests) : genericConfig()];
+      this.write("configs", configs);
+    }
+    if (!configs.some(config => config.id === GENERIC_ID))
+    {
+      configs.unshift(genericConfig());
+    }
+    let activeId = this.read("activeConfig", GENERIC_ID);
+    if (!configs.some(config => config.id === activeId)) activeId = GENERIC_ID;
+    return { configs, activeId };
   }
 
-  static saveTests(tests)
+  static saveConfigs(configs)
   {
-    this.write("tests", tests);
+    this.write("configs", configs);
   }
 
-  static defaultTests()
+  static saveActiveConfig(id)
   {
-    return defaultTests();
+    this.write("activeConfig", id);
   }
 
-  static newTestId(tests)
+  static genericConfig()
   {
-    let n = tests.length + 1;
-    while (tests.some(test => test.id === "t" + n)) n++;
-    return "t" + n;
+    return genericConfig();
+  }
+
+  static get genericId()
+  {
+    return GENERIC_ID;
   }
 
   /* options */
@@ -226,6 +232,8 @@ class ClashStore
     return {
       testId : clash.test.id,
       testName : clash.test.name,
+      setA : clash.setA?.name || "",
+      setB : clash.setB?.name || "",
       type : clash.type,
       value : Math.round(clash.value),
       status : clash.status,
@@ -274,7 +282,8 @@ function summary(element)
     ifcClassName : element.ifcClassName,
     discipline : element.discipline,
     modelName : element.modelName,
-    storey : element.storey
+    storey : element.storey,
+    code : element.code || ""
   };
 }
 

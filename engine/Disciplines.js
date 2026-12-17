@@ -102,12 +102,12 @@ const SEGMENT_CLASSES = new Set([
 
 /* words of a model (file) name that tell its discipline */
 const NAME_RULES = [
-  [/(^|[^A-Z])(EST|STR|ESTR|STRUCT|ESTRUC)/i, "EST"],
-  [/(^|[^A-Z])(ARQ|ARC|ARCH|ARQUI)/i, "ARQ"],
-  [/(^|[^A-Z])(CLI|CLIM|HVAC|MEC|MECH|CLIMA|VENT)/i, "CLI"],
-  [/(^|[^A-Z])(FON|FONT|SANEJ|SANIT|PLU|PLUMB|AIG|AGUA)/i, "FON"],
-  [/(^|[^A-Z])(ELE|ELEC|ELEK|ENL|ILU)/i, "ELE"],
-  [/(^|[^A-Z])(MEP|INST|PCI)/i, "INST"]
+  [/(^|[^A-Z])(EST|STR|ESTR|STRUCT|ESTRUC)([^A-Z]|$)/i, "EST"],
+  [/(^|[^A-Z])(ARQ|ARC|ARCH|ARQUI)([^A-Z]|$)/i, "ARQ"],
+  [/(^|[^A-Z])(CLI|CLIM|HVAC|MEC|MECH|CLIMA|VENT)([^A-Z]|$)/i, "CLI"],
+  [/(^|[^A-Z])(FON|FONT|SANEJ|SANIT|PLU|PLUMB|AIG|AGUA)([^A-Z]|$)/i, "FON"],
+  [/(^|[^A-Z])(ELE|ELEC|ELEK|ENL|ILU)([^A-Z]|$)/i, "ELE"],
+  [/(^|[^A-Z])(MEP|INST|INS|PCI)([^A-Z]|$)/i, "INST"]
 ];
 
 class Disciplines
@@ -145,11 +145,13 @@ class Disciplines
   static guessFromName(name)
   {
     if (!name) return null;
+    const codes = new Set();
     for (let [regex, code] of NAME_RULES)
     {
-      if (regex.test(name)) return code;
+      if (regex.test(name)) codes.add(code);
     }
-    return null;
+    // a model of several disciplines (ARQ_EST): by the class of each element
+    return codes.size === 1 ? [...codes][0] : null;
   }
 
   /**
@@ -226,6 +228,14 @@ class Disciplines
   static isSegment(className)
   {
     return SEGMENT_CLASSES.has(className);
+  }
+
+  /* network of a segment or fitting: duct, pipe, cable carrier, cable */
+  static getNetwork(className)
+  {
+    const match = /^Ifc(Duct|Pipe|CableCarrier|Cable|Flow)(Segment|Fitting)/
+      .exec(className || "");
+    return match ? match[1] : null;
   }
 }
 

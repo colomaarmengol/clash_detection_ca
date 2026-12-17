@@ -2,8 +2,9 @@
  * ClashEngine.js
  *
  * Runs the clash tests on the elements of an ElementIndex. Every test
- * compares the elements of the disciplines of its side A with the ones of
- * its side B, like the rule-based tests of BIMcollab Zoom or BIMvision:
+ * compares the elements of the sets of its side A with the ones of its side
+ * B (optionally only some combinations, like the cells of a clash matrix),
+ * like the rule-based tests of BIMcollab Zoom or BIMvision:
  *
  *   - hard: the geometries intersect (or one is inside the other) and the
  *     penetration is greater than the tolerance. Elements that only touch
@@ -28,6 +29,9 @@ import { Disciplines } from "./Disciplines.js";
 import * as THREE from "three";
 
 const SLICE_MILLIS = 24;
+
+/* property that tells the system of an installation element */
+const SYSTEM_PROPERTY = /(AMB\.Servei|^System ?Name|^Sistema|^System Classification)$/i;
 const MAX_SAMPLES_PER_SIDE = 900;
 const MAX_POINTS_PER_EDGE = 24;
 const RAY_DIRECTIONS = [
@@ -50,12 +54,15 @@ class ClashEngine
    * @param {boolean} [options.ignoreFittings=true] - skip a fitting against
    *   the segments and fittings of its own discipline
    * @param {number} [options.unitsToMm=1000] - model units to millimetres
+   * @param {number|null} [options.groundZ=null] - height of the ground level
+   *   (model units) for the tests of a zone (below or above ground)
    */
   constructor(elements, options = {})
   {
     this.elements = elements;
     this.ignoreFittings = options.ignoreFittings !== false;
     this.unitsToMm = options.unitsToMm || 1000;
+    this.groundZ = Number.isFinite(options.groundZ) ? options.groundZ : null;
     this.cancelled = false;
   }
 
@@ -65,16 +72,16 @@ class ClashEngine
   }
 
   /**
-   * @param {Object[]} tests - { id, name, enabled, a:[codes], b:[codes],
-   *   type:"hard"|"clearance", tolerance (mm), clearance (mm) }
+   * @param {Object[]} tests - compiled tests (ElementSets.compileTest):
+   *   { id, name, type:"hard"|"clearance", tolerance (mm), clearance (mm),
+   *   zone, inA(e), inB(e), orient(e1, e2), setNames(ea, eb) }
    * @param {function} onProgress - ({ test, done, total, clashes })
    * @returns {Promise<Object[]>} the clashes found
    */
   async run(tests, onProgress = () => {})
   {
     const clashes = [];
-    const activeTests = tests.filter(test => test.enabled &&
-      test.a?.length > 0 && test.b?.length > 0);
+    const activeTests = tests.filter(test => !test.empty);
 
     // candidate pairs of every test (broad phase)
     const plans = activeTests.map(test =>
@@ -110,8 +117,16 @@ class ClashEngine
           console.warn("Clash test error", ea.globalId, eb.globalId, ex);
         }
 
+        if (clash && !this.isInZone(test, clash.point))
+        {
+          clash = null;
+        }
+
         if (clash)
         {
+          const [setA, setB] = test.setNames(ea, eb);
+          clash.setA = setA;
+          clash.setB = setB;
           clash.test = test;
           clash.a = ea;
           clash.b = eb;
@@ -134,19 +149,41 @@ class ClashEngine
     return clashes;
   }
 
+  /* the clash point is in the zone of the test (below or above ground) */
+  isInZone(test, point)
+  {
+    if (!test.zone || test.zone === "all" || this.groundZ === null || !point)
+    {
+      return true;
+    }
+    return test.zone === "below" ? point.z < this.groundZ :
+      point.z >= this.groundZ;
+  }
+
+  /* the boxes can not give a clash in the zone of the test */
+  isOutOfZone(test, box1, box2)
+  {
+    if (!test.zone || test.zone === "all" || this.groundZ === null)
+    {
+      return false;
+    }
+    const minZ = Math.max(box1.min.z, box2.min.z);
+    const maxZ = Math.min(box1.max.z, box2.max.z);
+    return test.zone === "below" ? minZ >= this.groundZ :
+      maxZ < this.groundZ;
+  }
+
   /* pairs of elements (A, B) whose boxes overlap: sweep and prune on X */
   findCandidatePairs(test)
   {
-    const setA = new Set(test.a);
-    const setB = new Set(test.b);
     const margin = test.type === "clearance" ?
       (Number(test.clearance) || 0) / this.unitsToMm : 0;
 
     const entries = [];
     for (let element of this.elements)
     {
-      const inA = setA.has(element.discipline);
-      const inB = setB.has(element.discipline);
+      const inA = test.inA(element);
+      const inB = test.inB(element);
       if (inA || inB) entries.push({ element, inA, inB });
     }
     entries.sort((p, q) => p.element.box.min.x - q.element.box.min.x);
@@ -175,19 +212,13 @@ class ClashEngine
             otherBox.max.z < box.min.z - margin ||
             otherBox.min.z > box.max.z + margin) continue;
 
-        let ea, eb;
-        if (other.inA && entry.inB)
-        {
-          ea = other.element;
-          eb = entry.element;
-        }
-        else
-        {
-          ea = entry.element;
-          eb = other.element;
-        }
-        if (this.isExcludedPair(ea, eb)) continue;
-        pairs.push([ea, eb]);
+        if (this.isOutOfZone(test, box, otherBox)) continue;
+
+        // the order of the test and a combination of sets that is allowed
+        const pair = test.orient(other.element, entry.element);
+        if (pair === null) continue;
+        if (this.isExcludedPair(pair[0], pair[1])) continue;
+        pairs.push(pair);
       }
       active.push(entry);
     }
@@ -204,15 +235,20 @@ class ClashEngine
       return true;
     }
 
-    if (this.ignoreFittings && ea.discipline === eb.discipline)
+    // a fitting and the segments it joins: same network (ducts with ducts,
+    // pipes with pipes...) and the same system, when both tell it
+    if (this.ignoreFittings)
     {
       const ca = ea.ifcClassName;
       const cb = eb.ifcClassName;
-      if ((Disciplines.isFitting(ca) &&
+      if (((Disciplines.isFitting(ca) &&
            (Disciplines.isSegment(cb) || Disciplines.isFitting(cb))) ||
-          (Disciplines.isFitting(cb) && Disciplines.isSegment(ca)))
+          (Disciplines.isFitting(cb) && Disciplines.isSegment(ca))) &&
+          Disciplines.getNetwork(ca) === Disciplines.getNetwork(cb))
       {
-        return true;
+        const systemA = ea.getProperty(SYSTEM_PROPERTY);
+        const systemB = eb.getProperty(SYSTEM_PROPERTY);
+        if (!systemA || !systemB || systemA === systemB) return true;
       }
     }
     return false;
@@ -221,7 +257,8 @@ class ClashEngine
   /* hard clash: intersection with a penetration greater than tolerance */
   testHard(ea, eb, tolerance)
   {
-    const overlap = ea.box.clone().intersect(eb.box);
+    // local coordinates (see ClashElement.origin)
+    const overlap = ea.localBox.clone().intersect(eb.localBox);
     if (overlap.isEmpty()) return null;
 
     const size = overlap.getSize(new THREE.Vector3());
@@ -253,13 +290,13 @@ class ClashEngine
     }
     if (depth <= tolerance) return null;
 
-    const point = overlap.getCenter(new THREE.Vector3());
+    const point = overlap.getCenter(new THREE.Vector3()).add(ea.origin);
 
     return {
       type : "hard",
       value : depth * this.unitsToMm, // mm
       point,
-      box : overlap,
+      box : overlap.translate(ea.origin),
       contained
     };
   }
@@ -276,9 +313,10 @@ class ClashEngine
     const distance = result.distance;
     if (!(distance < clearance)) return null;
 
-    const point = target1.point.clone().add(target2.point).multiplyScalar(0.5);
+    const point = target1.point.clone().add(target2.point).multiplyScalar(0.5)
+      .add(ea.origin);
     const box = new THREE.Box3().setFromPoints([target1.point, target2.point]);
-    box.expandByScalar(Math.max(clearance, 0.05));
+    box.expandByScalar(Math.max(clearance, 0.05)).translate(ea.origin);
 
     return {
       type : "clearance",
@@ -362,7 +400,7 @@ class ClashEngine
     for (let i = 0; i < count; i += stride)
     {
       _point.fromBufferAttribute(position, i);
-      if (outer.box.containsPoint(_point) && isInside(outer.bvh, _point))
+      if (outer.localBox.containsPoint(_point) && isInside(outer.bvh, _point))
       {
         return true;
       }

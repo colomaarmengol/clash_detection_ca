@@ -980,3 +980,566 @@
   stroke: currentColor;
   fill: none;
 }
+
+/* ── Configuration ─────────────────────────────────────────────────────── */
+
+.panel-clash-detection .clash_section_config .clash_section_badge
+{
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: auto;
+}
+
+.panel-clash-detection .clash_section_header .clash_section_badge
+{
+  margin-left: auto;
+}
+
+.panel-clash-detection .clash_config_row
+{
+  display: flex;
+  gap: 8px;
+}
+
+.panel-clash-detection .clash_config_buttons
+{
+  gap: 6px;
+}
+
+/* ── Check of the models ───────────────────────────────────────────────── */
+
+.panel-clash-detection .clash_diagnosis
+{
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.panel-clash-detection .clash_diagnosis:empty
+{
+  display: none;
+}
+
+.panel-clash-detection .clash_diagnosis_row
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 2px 1px 8px;
+  border-left: 3px solid var(--clash-border-strong);
+  font-size: 0.8em;
+}
+
+.panel-clash-detection .clash_diagnosis_row.warn
+{
+  border-left-color: var(--clash-warn);
+}
+
+.panel-clash-detection .clash_diagnosis_text
+{
+  flex: 1;
+  min-width: 0;
+}
+
+.panel-clash-detection .clash_diagnosis_row.warn .clash_diagnosis_count
+{
+  color: var(--clash-warn);
+}
+
+/* ── Element sets ──────────────────────────────────────────────────────── */
+
+.panel-clash-detection .clash_sets_tools .clash_search
+{
+  width: 100%;
+  text-align: left;
+}
+
+.panel-clash-detection .clash_sets
+{
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.panel-clash-detection .clash_set_group
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 5px 2px;
+  border: none;
+  border-bottom: 1px solid var(--clash-border);
+  background: transparent;
+  color: var(--clash-muted);
+  font: inherit;
+  font-size: 0.76em;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.panel-clash-detection .clash_set_group.collapsed .clash_chevron
+{
+  transform: rotate(-45deg);
+}
+
+.panel-clash-detection .clash_set_group_label
+{
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-clash-detection .clash_set_group_body
+{
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.panel-clash-detection .clash_set_group_body[hidden]
+{
+  display: none;
+}
+
+.panel-clash-detection .clash_set
+{
+  border: 1px solid var(--clash-border);
+  border-left: 3px solid var(--clash-discipline);
+  border-radius: 6px;
+}
+
+.panel-clash-detection .clash_set.editing
+{
+  border-color: var(--clash-border-strong);
+  border-left-color: var(--clash-discipline);
+}
+
+.panel-clash-detection .clash_set.empty .clash_set_count
+{
+  color: var(--clash-warn);
+}
+
+.panel-clash-detection .clash_set_head
+{
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 8px;
+}
+
+.panel-clash-detection .clash_set_head .clash_dot
+{
+  display: none;
+}
+
+.panel-clash-detection .clash_set_name
+{
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--clash-text);
+  font: inherit;
+  font-size: 0.82em;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panel-clash-detection .clash_set_name:hover
+{
+  color: var(--clash-primary);
+}
+
+.panel-clash-detection .clash_set_count
+{
+  flex-shrink: 0;
+  font-size: 0.76em;
+  font-weight: 700;
+  color: var(--clash-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-clash-detection .clash_icon_btn_small
+{
+  width: 24px;
+  height: 24px;
+}
+
+.panel-clash-detection .clash_set_body
+{
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 4px 8px 9px;
+  border-top: 1px solid var(--clash-border);
+}
+
+.panel-clash-detection .clash_set_row
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-clash-detection .clash_set_name_input
+{
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.panel-clash-detection .clash_color
+{
+  flex-shrink: 0;
+  width: 30px;
+  height: 26px;
+  padding: 1px;
+  border: 1px solid var(--clash-border-strong);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.panel-clash-detection .clash_rules
+{
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.panel-clash-detection .clash_rule
+{
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 1.3fr) 24px;
+  align-items: center;
+  gap: 4px;
+}
+
+.panel-clash-detection .clash_rule.with_prop
+{
+  grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) 24px;
+  grid-template-rows: auto auto;
+}
+
+.panel-clash-detection .clash_rule.with_prop .clash_rule_prop
+{
+  grid-column: 3 / 5;
+}
+
+.panel-clash-detection .clash_rule.with_prop .clash_rule_op
+{
+  grid-column: 2;
+}
+
+.panel-clash-detection .clash_rule.with_prop .clash_rule_value
+{
+  grid-column: 3;
+}
+
+.panel-clash-detection .clash_rule .clash_select_small
+{
+  max-width: none;
+  width: 100%;
+}
+
+.panel-clash-detection .clash_rule .clash_value
+{
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  text-align: left;
+  font-size: 0.78em;
+}
+
+.panel-clash-detection .clash_rule_prop[hidden]
+{
+  display: none;
+}
+
+.panel-clash-detection .clash_rule_sign
+{
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--clash-b);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--clash-b) 14%, transparent);
+  color: var(--clash-b);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.panel-clash-detection .clash_rule.exclude .clash_rule_sign
+{
+  border-color: var(--clash-a);
+  background: color-mix(in srgb, var(--clash-a) 14%, transparent);
+  color: var(--clash-a);
+}
+
+.panel-clash-detection .clash_set_buttons
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.panel-clash-detection .clash_btn_danger:hover
+{
+  color: var(--clash-a);
+}
+
+/* ── Tests and milestones ──────────────────────────────────────────────── */
+
+.panel-clash-detection .clash_tests_tools
+{
+  gap: 6px;
+}
+
+.panel-clash-detection .clash_milestone
+{
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--clash-primary);
+  color: var(--accent-text-color, #ffffff);
+  font-size: 0.72em;
+  font-weight: 700;
+}
+
+.panel-clash-detection .clash_expand .clash_chevron
+{
+  transform: rotate(-45deg);
+}
+
+.panel-clash-detection .clash_test.open .clash_expand .clash_chevron
+{
+  transform: rotate(45deg) translate(-2px, -2px);
+}
+
+.panel-clash-detection .clash_test_summary
+{
+  font-size: 0.76em;
+  color: var(--clash-muted);
+}
+
+.panel-clash-detection .clash_test_dates
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.panel-clash-detection .clash_date
+{
+  padding: 1px 7px;
+  border: 1px solid var(--clash-border-strong);
+  border-radius: 999px;
+  font-size: 0.72em;
+  color: var(--clash-text);
+}
+
+.panel-clash-detection .clash_date b
+{
+  font-weight: 600;
+  color: var(--clash-muted);
+}
+
+.panel-clash-detection .clash_date.past
+{
+  opacity: 0.55;
+}
+
+.panel-clash-detection .clash_test_warn
+{
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--clash-warn) 10%, transparent);
+  color: var(--clash-warn);
+  font-size: 0.74em;
+  line-height: 1.35;
+}
+
+.panel-clash-detection .clash_test_side
+{
+  align-items: flex-start;
+}
+
+.panel-clash-detection .clash_set_chips
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.panel-clash-detection .clash_set_chip
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px 7px;
+  border: 1px solid var(--clash-discipline);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--clash-discipline) 16%, transparent);
+  font-size: 0.72em;
+  font-weight: 700;
+  color: var(--clash-text);
+}
+
+.panel-clash-detection .clash_set_chip.empty
+{
+  border-style: dashed;
+  opacity: 0.6;
+}
+
+.panel-clash-detection .clash_chip_remove
+{
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--clash-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.panel-clash-detection .clash_chip_remove:hover
+{
+  background: color-mix(in srgb, var(--clash-a) 14%, transparent);
+  color: var(--clash-a);
+}
+
+.panel-clash-detection .clash_add_set
+{
+  max-width: 120px;
+  padding: 2px 4px;
+  font-size: 0.72em;
+}
+
+.panel-clash-detection .clash_matrix_box
+{
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.panel-clash-detection .clash_matrix_head
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panel-clash-detection .clash_matrix_scroll
+{
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--clash-border);
+  border-radius: 6px;
+}
+
+.panel-clash-detection .clash_matrix
+{
+  border-collapse: collapse;
+  font-size: 0.7em;
+}
+
+.panel-clash-detection .clash_matrix th,
+.panel-clash-detection .clash_matrix td
+{
+  padding: 1px 2px;
+  border: 1px solid var(--clash-border);
+  text-align: center;
+}
+
+.panel-clash-detection .clash_matrix thead th
+{
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-panel, var(--clash-field));
+}
+
+.panel-clash-detection .clash_matrix_col span
+{
+  display: inline-block;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.panel-clash-detection .clash_matrix_row
+{
+  position: sticky;
+  left: 0;
+  background: var(--surface-panel, var(--clash-field));
+  text-align: left !important;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.panel-clash-detection .clash_matrix input
+{
+  margin: 0;
+  cursor: pointer;
+}
+
+.panel-clash-detection .clash_zone,
+.panel-clash-detection .clash_ground
+{
+  margin-top: 2px;
+}
+
+.panel-clash-detection .clash_test_title,
+.panel-clash-detection .clash_set_head .clash_set_name
+{
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+.panel-clash-detection .clash_test_title
+{
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  color: var(--clash-text);
+  font: inherit;
+  font-size: 0.84em;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.panel-clash-detection .clash_test_title:hover
+{
+  color: var(--clash-primary);
+}
+
+.panel-clash-detection .clash_test > .clash_test_name
+{
+  width: 100%;
+  text-align: left;
+}

@@ -35,18 +35,18 @@ class ClashExport
   {
     const header = [
       "#", t("csv.test"), t("csv.type"), t("csv.status"), t("csv.value"),
-      t("csv.element_a"), t("csv.class_a"), t("csv.guid_a"),
-      t("csv.discipline_a"), t("csv.model_a"), t("csv.storey_a"),
-      t("csv.element_b"), t("csv.class_b"), t("csv.guid_b"),
-      t("csv.discipline_b"), t("csv.model_b"), t("csv.storey_b"),
+      t("csv.set_a"), t("csv.element_a"), t("csv.class_a"), t("csv.code_a"),
+      t("csv.guid_a"), t("csv.discipline_a"), t("csv.model_a"), t("csv.storey_a"),
+      t("csv.set_b"), t("csv.element_b"), t("csv.class_b"), t("csv.code_b"),
+      t("csv.guid_b"), t("csv.discipline_b"), t("csv.model_b"), t("csv.storey_b"),
       "X", "Y", "Z", t("csv.note")
     ];
 
     const rows = [header];
     clashes.forEach((clash, i) =>
     {
-      const a = elementInfo(clash.a);
-      const b = elementInfo(clash.b);
+      const a = elementInfo(clash.a, clash.setA);
+      const b = elementInfo(clash.b, clash.setB);
       const point = clash.point ? toArray(clash.point) : ["", "", ""];
       rows.push([
         clash.number || i + 1,
@@ -54,8 +54,10 @@ class ClashExport
         t("type." + clash.type),
         t("status." + clash.status),
         formatNumber(clash.value),
-        a.name, a.ifcClassName, a.globalId, a.discipline, a.modelName, a.storey,
-        b.name, b.ifcClassName, b.globalId, b.discipline, b.modelName, b.storey,
+        a.set, a.name, a.ifcClassName, a.code, a.globalId, a.discipline,
+        a.modelName, a.storey,
+        b.set, b.name, b.ifcClassName, b.code, b.globalId, b.discipline,
+        b.modelName, b.storey,
         ...point.map(formatNumber),
         clash.note || ""
       ]);
@@ -94,24 +96,26 @@ class ClashExport
       const topicGuid = uuid();
       const viewpointGuid = uuid();
       const view = await capture(clash);
-      const a = elementInfo(clash.a);
-      const b = elementInfo(clash.b);
+      const a = elementInfo(clash.a, clash.setA);
+      const b = elementInfo(clash.b, clash.setB);
 
       const title = `${t("bcf.title_prefix")} ${clash.number || done + 1}: ` +
-        `${a.discipline} ${a.name} ↔ ${b.discipline} ${b.name}`;
+        `${a.short} ${a.name} ↔ ${b.short} ${b.name}`;
 
       const description = [
         `${t("csv.test")}: ${clash.test?.name || clash.testName || ""}`,
         `${t("csv.type")}: ${t("type." + clash.type)} · ` +
           `${formatNumber(clash.value)} mm`,
-        `A: ${a.ifcClassName} · ${a.name} · ${a.globalId} · ${a.modelName}` +
-          (a.storey ? ` · ${a.storey}` : ""),
-        `B: ${b.ifcClassName} · ${b.name} · ${b.globalId} · ${b.modelName}` +
-          (b.storey ? ` · ${b.storey}` : ""),
+        `A: ${a.set ? a.set + " · " : ""}${a.ifcClassName} · ${a.name} · ` +
+          `${a.globalId} · ${a.modelName}` + (a.storey ? ` · ${a.storey}` : ""),
+        `B: ${b.set ? b.set + " · " : ""}${b.ifcClassName} · ${b.name} · ` +
+          `${b.globalId} · ${b.modelName}` + (b.storey ? ` · ${b.storey}` : ""),
         clash.note ? `${t("csv.note")}: ${clash.note}` : ""
       ].filter(Boolean).join("\n");
 
-      const labels = [...new Set([a.discipline, b.discipline])]
+      const milestone = clash.test?.milestone?.id ?
+        "Fita " + clash.test.milestone.id : null;
+      const labels = [...new Set([milestone, a.short, b.short].filter(Boolean))]
         .map(label => `    <Labels>${xml(label)}</Labels>\n`).join("");
 
       const markup =
@@ -209,9 +213,14 @@ function viewpointXml(guid, clash, camera)
     '</VisualizationInfo>\n';
 }
 
-function elementInfo(element)
+function elementInfo(element, set)
 {
+  const setName = set?.name || element?.set || "";
+  const code = /^\d{2}(\.\d{2,3})*/.exec(setName);
   return {
+    set : setName,
+    short : code ? code[0] : (setName || element?.discipline || ""),
+    code : element?.code || "",
     name : element?.name || "",
     ifcClassName : element?.ifcClassName || "",
     globalId : element?.globalId || "",

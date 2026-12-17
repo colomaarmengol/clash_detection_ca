@@ -18,6 +18,16 @@ import * as THREE from "three";
 
 const REPRESENTATION_NAME = "IfcRepresentation";
 
+const ZERO = new THREE.Vector3();
+const _offset = new THREE.Vector3();
+
+/* distance from the centre of the models beyond which an element is far */
+const FAR_DISTANCE = 1000;
+
+/* properties that keep the classification code when there is no reference */
+const CODE_PROPERTY =
+  /(ClassificacioCodi|ClasificacionCodigo|ClassificationCode|Classification\.Code|Assembly Code)$/i;
+
 const EXCLUDED_CLASSES = new Set([
   "IfcOpeningElement", "IfcOpeningStandardCase", "IfcVoidingFeature",
   "IfcSite", "IfcBuilding", "IfcBuildingStorey", "IfcProject",
@@ -42,7 +52,13 @@ class ClashElement
     this.globalId = ifc.GlobalId || object.uuid;
     this.storey = ClashElement.findStorey(object);
     this.discipline = "ALT";
+    this.sets = []; // indices of the element sets it belongs to
     this.box = new THREE.Box3();
+    // the exact tests work near a local origin: the models in UTM
+    // coordinates (millions of metres) lose the precision of the 32 bit
+    // geometry far from the origin
+    this.origin = ZERO;
+    this.localBox = new THREE.Box3();
     this.triangleCount = 0;
     this._geometry = null;
     this._bvh = null;
@@ -53,6 +69,109 @@ class ClashElement
   static getModelName(model)
   {
     return model?.name || model?.userData?.IFC?.Name || "model";
+  }
+
+  /* type of the element (Revit: family:type) */
+  get typeName()
+  {
+    return this.object.userData.IFC?.ObjectType || "";
+  }
+
+  /*
+   * Classification code (GuBIMclass, Uniclass...): the ItemReference of its
+   * IfcClassificationReference or, when there is none, a property such as
+   * "104.AMB.ClassificacioCodi" or "ClassificationCode".
+   */
+  get code()
+  {
+    if (this._code === undefined)
+    {
+      this._code = ClashElement.findCode(this.object);
+    }
+    return this._code;
+  }
+
+  static findCode(object)
+  {
+    const userData = object.userData;
+    for (let key in userData)
+    {
+      if (!key.startsWith("IFC_classification")) continue;
+      const reference = userData[key];
+      const code = reference?.ItemReference ?? reference?.Identification;
+      if (code !== undefined && code !== null && String(code).trim() !== "")
+      {
+        return String(code).trim();
+      }
+    }
+    const value = ClashElement.findProperty(object, CODE_PROPERTY);
+    return value === null ? "" : value;
+  }
+
+  /*
+   * Value of a property of any property set, by its name (or a regular
+   * expression), as text; null if the element does not have it.
+   */
+  getProperty(name)
+  {
+    return ClashElement.findProperty(this.object, name);
+  }
+
+  static findProperty(object, name)
+  {
+    const userData = object.userData;
+    const test = name instanceof RegExp ? key => name.test(key) :
+      key => key === name;
+    const ifc = userData.IFC;
+    if (ifc && typeof name === "string" && name in ifc &&
+        typeof ifc[name] !== "object")
+    {
+      return String(ifc[name]);
+    }
+    for (let key in userData)
+    {
+      if (!key.startsWith("IFC_") || key.startsWith("IFC_ps_") ||
+          key.startsWith("IFC_rel_") || key.startsWith("IFC_classification"))
+      {
+        continue;
+      }
+      const pset = userData[key];
+      if (!pset || typeof pset !== "object") continue;
+      for (let property in pset)
+      {
+        if (!test(property)) continue;
+        const value = pset[property];
+        if (value === null || value === undefined ||
+            typeof value === "object") continue;
+        return String(value);
+      }
+    }
+    return null;
+  }
+
+  /* names of the properties of the element (for the set editor) */
+  static listPropertyNames(object, names)
+  {
+    const userData = object.userData;
+    for (let key in userData)
+    {
+      if (!key.startsWith("IFC_") || key.startsWith("IFC_ps_") ||
+          key.startsWith("IFC_rel_") || key.startsWith("IFC_classification") ||
+          key === "IFC_type" || key.startsWith("IFC_material"))
+      {
+        continue;
+      }
+      const pset = userData[key];
+      if (!pset || typeof pset !== "object") continue;
+      for (let property in pset)
+      {
+        if (property.endsWith("_metadata")) continue;
+        const value = pset[property];
+        if (value === null || typeof value === "object") continue;
+        names.add(property);
+      }
+    }
+    return names;
   }
 
   static findStorey(object)
@@ -70,17 +189,25 @@ class ClashElement
     return "";
   }
 
-  /* meshes of the representation (faces of the solids) */
+  /* meshes of the representation (faces of the solids).
+   * Invisible subtrees are skipped: they are the operands of boolean
+   * operations (unvoided solids, clipping half spaces...) that BIMrocket
+   * keeps hidden under the resulting solid. */
   getMeshes()
   {
     const meshes = [];
-    this.representation.traverse(object =>
+    const visit = object =>
     {
       if (object.isMesh && object.geometry?.attributes?.position)
       {
         meshes.push(object);
       }
-    });
+      for (let child of object.children)
+      {
+        if (child.visible) visit(child);
+      }
+    };
+    visit(this.representation);
     return meshes;
   }
 
@@ -100,6 +227,14 @@ class ClashElement
         geometry.index.count / 3 : geometry.attributes.position.count / 3;
     }
     this.triangleCount = Math.floor(triangles);
+    this.localBox.copy(box);
+  }
+
+  setOrigin(origin)
+  {
+    this.origin = origin;
+    this.localBox.copy(this.box).translate(_offset.copy(origin).negate());
+    this.releaseGeometry();
   }
 
   get isEmpty()
@@ -133,6 +268,7 @@ class ClashElement
 
     const positions = new Float32Array(count * 3);
     const vertex = new THREE.Vector3();
+    const origin = this.origin;
     let offset = 0;
 
     for (let mesh of meshes)
@@ -146,7 +282,8 @@ class ClashElement
       for (let i = 0; i < n; i++)
       {
         const vi = index ? index.getX(i) : i;
-        vertex.fromBufferAttribute(position, vi).applyMatrix4(matrix);
+        vertex.fromBufferAttribute(position, vi).applyMatrix4(matrix)
+          .sub(origin);
         positions[offset++] = vertex.x;
         positions[offset++] = vertex.y;
         positions[offset++] = vertex.z;
@@ -238,7 +375,77 @@ class ElementIndex
       if (!discipline || discipline === "AUTO") discipline = null;
       visit(object, object, name, true, discipline);
     }
+
+    const origin = this.findCentre(elements);
+    for (let element of elements) element.setOrigin(origin);
     return elements;
+  }
+
+  /*
+   * Centre of the models: the median of the centres of the elements (an
+   * element lost far away does not move it).
+   */
+  static findCentre(elements)
+  {
+    if (elements.length === 0) return new THREE.Vector3();
+    const centre = new THREE.Vector3();
+    const values = [[], [], []];
+    for (let element of elements)
+    {
+      element.box.getCenter(centre);
+      values[0].push(centre.x);
+      values[1].push(centre.y);
+      values[2].push(centre.z);
+    }
+    const median = list =>
+    {
+      list.sort((p, q) => p - q);
+      return list[Math.floor(list.length / 2)];
+    };
+    return new THREE.Vector3(median(values[0]), median(values[1]),
+      median(values[2]));
+  }
+
+  /* elements far (more than 1 km) from the centre of the models */
+  static findFarElements(elements)
+  {
+    const centre = new THREE.Vector3();
+    return elements.filter(element =>
+      element.box.getCenter(centre).distanceTo(element.origin) > FAR_DISTANCE);
+  }
+
+  /**
+   * @returns {Object[]} the storeys of the models: { key, model, name, z }
+   *   (z: world height of the storey origin, in model units)
+   */
+  static listStoreys(baseObject)
+  {
+    baseObject.updateMatrixWorld(true);
+    const storeys = [];
+    const position = new THREE.Vector3();
+    for (let { name : modelName, object } of this.listModels(baseObject))
+    {
+      object.traverse(child =>
+      {
+        const ifc = child.userData?.IFC;
+        if (ifc?.ifcClassName !== "IfcBuildingStorey") return;
+        position.setFromMatrixPosition(child.matrixWorld);
+        const name = ifc.Name || child.name || "";
+        storeys.push({ key : modelName + "|" + name, model : modelName,
+          name, z : position.z });
+      });
+    }
+    return storeys;
+  }
+
+  /**
+   * The storey that is the ground level (planta baixa): NPB, PB, P.0...
+   * of the first model that has one.
+   */
+  static findGroundStorey(storeys)
+  {
+    const regex = /^(N?PB|P\.?\s?0|P\.?\s?B|Planta\s+(baixa|baja|0)|Ground(\s+floor)?|Level\s+0|Nivell\s+0|Nivel\s+0|N\.?\s?0|PLANTA BAIXA)$/i;
+    return storeys.find(storey => regex.test(storey.name.trim())) || null;
   }
 
   /**

@@ -1,25 +1,25 @@
 {
   "name": "clash_detection_ca",
-  "version": "1.0",
+  "version": "1.1",
   "priority": 110,
-  "releaseDate": "2026-12-16",
+  "releaseDate": "2026-12-17",
   "license": "LGPL/EULA",
-  "dependencies": ["base", "analysis", "bim"],
-  "translations":
-  {
-    "":
-    {
-      "description": "C+A clash detection: rule-based clash tests between disciplines (hard clashes with tolerance and clearance checks), result management with statuses, CSV and BCF export.",
+  "dependencies": [
+    "base",
+    "analysis",
+    "bim"
+  ],
+  "translations": {
+    "": {
+      "description": "C+A clash detection: configurable element sets (discipline, classification code, IFC class, any property) and tests with clash matrix, tolerance, clearance and below/above ground zones; import of the AMB BEP (clash matrix and milestones); statuses, CSV and BCF export.",
       "developer": "Coloma+Armengol",
       "infoUrl": "https://www.colomaarmengol.com"
     },
-    "es":
-    {
-      "description": "Detección de colisiones C+A: pruebas por reglas entre disciplinas (colisiones duras con tolerancia y distancias mínimas), gestión de resultados con estados y exportación CSV y BCF."
+    "es": {
+      "description": "Detección de colisiones C+A: grupos de elementos configurables (disciplina, código de clasificación, clase IFC, cualquier propiedad) y pruebas con matriz de colisiones, tolerancia, distancias mínimas y zonas bajo / sobre rasante; importación del BEP del AMB (matriz e hitos); estados y exportación CSV y BCF."
     },
-    "ca":
-    {
-      "description": "Detecció de col·lisions C+A: proves per regles entre disciplines (col·lisions dures amb tolerància i distàncies mínimes), gestió de resultats amb estats i exportació CSV i BCF."
+    "ca": {
+      "description": "Detecció de col·lisions C+A: grups d'elements configurables (disciplina, codi de classificació, classe IFC, qualsevol propietat) i proves amb matriu de col·lisions, tolerància, distàncies mínimes i zones sota / sobre rasant; importació del BEP de l'AMB (matriu i fites); estats i exportació CSV i BCF."
     }
   }
 }
